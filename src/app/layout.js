@@ -20,12 +20,13 @@ const geistMono = Geist_Mono({
 
 export const metadata = {
   title: "Lick or Lie · Admin",
-  description: "Manage your application with ease",
+  description: "Beheer van Lick or Lie",
+  robots: { index: false, follow: false },
 };
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en" data-theme="lickorlie" >
+    <html lang="nl" data-theme="lickorlie" >
       <body
         className={`${geistSans.variable} ${geistMono.variable} ${cormorant.variable} antialiased`}
       >

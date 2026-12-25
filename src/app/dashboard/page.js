@@ -1,192 +1,63 @@
 "use client";
-import Sidebar, { MobileNav } from "../components/Sidebar";
-
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import supabase from "../utils/supabase";
+import { Title, openCounts } from "../components/Shell";
+import { countryName, when, zoneOf } from "../utils/labels";
 
-export default function QuestionDashboard() {
-  const [questions, setQuestions] = useState([]);
-  const [themes, setThemes] = useState([]);
-  const [selectedTheme, setSelectedTheme] = useState(null);
-  const [form, setForm] = useState({
-    id: null,
-    question: "",
-    theme: "",
-    level: "Sweet",
-    type: "",
-    requirespartner: false,
-  });
-  const [loading, setLoading] = useState(false);
-  
-  const fetchQuestions = async (theme = null) => {
-    let query = supabase.from("questions").select("*").order("created_at", { ascending: false });
+const Row = ({ href, title, sub, badge }) => (
+  <li><Link href={href} className="flex items-center gap-3 p-4 hover:bg-base-200 rounded-box min-h-14"><span className="flex-1 min-w-0"><b className="block break-words">{title}</b>{sub && <span className="text-sm opacity-70 block truncate">{sub}</span>}</span>{badge != null && <span className="badge badge-primary">{badge}</span>}</Link></li>
+);
+const Block = ({ title, link, children }) => (
+  <section className="mb-7"><div className="flex justify-between items-baseline mb-2"><h2 className="font-serif text-2xl">{title}</h2>{link && <Link className="link text-sm py-2" href={link}>Alles bekijken</Link>}</div>{children}</section>
+);
+const list = "bg-base-100 border border-base-300 rounded-box divide-y divide-base-300";
+const ADD = [["/dashboard/events?nieuw=1", "Feest toevoegen"], ["/dashboard/places?nieuw=1", "Plek toevoegen"], ["/dashboard/kaarten?nieuw=1", "Kaart toevoegen"], ["/dashboard/posts?nieuw=1", "Artikel schrijven"]];
 
-    if (theme) {
-      query = query.eq("theme", theme);
-    }
-
-    const { data, error } = await query;
-
-    if (!error) setQuestions(data);
+export default function Home() {
+  const [d, setD] = useState(null);
+  const [error, setError] = useState(false);
+  const load = async () => {
+    setError(false);
+    try {
+      const now = new Date().toISOString(), week = new Date(Date.now() - 7 * 864e5).toISOString();
+      const must = async (q) => { const r = await q; if (r.error) throw r.error; return r; };
+      const n = (t) => supabase.from(t).select("id", { count: "exact", head: true });
+      const [open, broken, next, places, cards, mail, polls, deals] = await Promise.all([
+        openCounts(),
+        must(supabase.from("agenda_feeds").select("id,url,venue,last_problem").eq("status", "approved").not("last_problem", "is", null)),
+        must(supabase.from("events").select("id,title,starts_at,venue,city,country,region", { count: "exact" }).eq("active", true).gte("starts_at", now).order("starts_at").limit(5)),
+        must(n("places").eq("active", true)), must(n("questions")),
+        must(supabase.from("contact").select("id,name,message,created_at").gte("created_at", week).order("created_at", { ascending: false }).limit(3)),
+        must(n("polls").eq("active", true).gt("starts_at", now)),
+        must(supabase.from("sponsors").select("id,title,section,is_fullscreen,ends_at")),
+      ]);
+      setD({ open, broken: broken.data, next: next.data, parties: next.count, places: places.count, cards: cards.count, mail: mail.data, polls: polls.count, deals: deals.data });
+    } catch { setError(true); }
   };
+  useEffect(() => { load(); }, []);
 
-  const fetchThemes = async () => {
-    const { data, error } = await supabase.from("questions").select("theme");
-
-    if (!error) {
-      const uniqueThemes = [...new Set(data.map((q) => q.theme).filter(Boolean))];
-      setThemes(uniqueThemes);
-    }
-  };
-
-  useEffect(() => {
-    
-    fetchQuestions();
-    fetchThemes();
-  }, []);
-  
-  // if no user, redirect to login
-  useEffect(() => {
-    async function checkSession() {
-    const {
-      data: { user },
-      error,
-    } = await supabase.auth.getUser();
-    console.log("Session:", user);
-    if (!user || error) {
-      console.error("No user session found:", error);
-      window.location.href = `${window.location.origin}/`; // Redirect to login if no session
-    }}
-    checkSession();
-  }, []); 
-
-  const handleThemeFilter = (theme) => {
-    setSelectedTheme(theme);
-    fetchQuestions(theme);
-  };
-
-  const handleChange = (e) => {
-    const { name, value, type, checked } = e.target;
-    setForm({ ...form, [name]: type === "checkbox" ? checked : value });
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setLoading(true);
-    const { id, ...values } = form;
-
-    if (id) {
-      await supabase.from("questions").update(values).eq("id", id);
-    } else {
-      await supabase.from("questions").insert([values]);
-    }
-
-    setForm({ id: null, question: "", theme: "", level: "Sweet", type: "", requirespartner: false });
-    await fetchQuestions(selectedTheme);
-    await fetchThemes();
-    setLoading(false);
-  };
-
-  const handleEdit = (q) => {
-    setForm(q);
-  };
-
-  async function handleDelete(id){
-
-const { data, error } = await supabase
-  .from('questions')
-  .delete()
-  .eq('id', id).select('*'); // Assuming you want to delete by id
-console.log(data)
-       
-    fetchQuestions(selectedTheme);
-
-  };
- const logout = async () => {
-    const { error } = await supabase.auth.signOut();
-    if (!error) {
-      window.location.href = `${window.location.origin}/`; // Redirect to login after logout
-    }
-  }
+  if (error) return <div role="alert" className="alert alert-error">Laden is niet gelukt.<button className="btn btn-sm" onClick={load}>Opnieuw</button></div>;
+  if (!d) return <p className="opacity-70 py-8">Laden…</p>;
+  const full = d.deals.filter((x) => x.is_fullscreen).length, ended = d.deals.filter((x) => x.ends_at && new Date(x.ends_at) < new Date()).length, lost = d.deals.filter((x) => !x.is_fullscreen && !x.section).length;
+  const todo = [
+    d.open.subs > 0 && { href: "/dashboard/aanvragen", title: "Aangeleverde feesten beoordelen", badge: d.open.subs },
+    d.open.feeds > 0 && { href: "/dashboard/aanvragen?tab=feeds", title: "Agendalinks beoordelen", badge: d.open.feeds },
+    d.open.cards > 0 && { href: "/dashboard/submissions", title: "Kaarten van spelers beoordelen", badge: d.open.cards },
+    d.broken.length > 0 && { href: "/dashboard/aanvragen?tab=feeds", title: "Agendalink werkt niet goed", sub: d.broken.map((f) => f.venue || f.url).join(", ") },
+    d.polls < 2 && { href: "/dashboard/polls", title: "Nieuwe vraag van de week klaarzetten", sub: d.polls ? "Er staat er nog één klaar." : "Er staat niets meer klaar." },
+    full > 1 && { href: "/dashboard/sponsors", title: "Te veel deals op volledig scherm", sub: "Laat er één aan, anders toont de app er geen." },
+    lost > 0 && { href: "/dashboard/sponsors", title: "Deal zonder rubriek", sub: "Niet te zien in de app." },
+    ended > 0 && { href: "/dashboard/sponsors", title: "Afgelopen deals vervangen", sub: ended === 1 ? "1 deal is afgelopen en niet meer te zien." : `${ended} deals zijn afgelopen en niet meer te zien.` },
+  ].filter(Boolean);
   return (
-    <div className="min-h-screen bg-base-200 flex">
-      {/* SIDEBAR */}
-      <Sidebar />
-
-      {/* MAIN */}
-      <main className="flex-1 p-6">
-        <MobileNav />
-        <div className="max-w-3xl mx-auto">
-          <h2 className="text-2xl font-bold mb-4">📚 Manage Questions</h2>
-
-          {/* FORM */}
-          <form onSubmit={handleSubmit} className="card bg-base-100 shadow-md p-4 mb-6 space-y-4">
-            <div className="form-control">
-              <label className="label p-2">Question</label>
-              <textarea name="question" className="textarea textarea-bordered" value={form.question} onChange={handleChange} />
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="form-control">
-                <label className="label">Theme</label>
-                <select name="theme" className="select select-bordered" value={form.theme} onChange={handleChange}>
-                  <option value="">Select Theme</option>
-                  {themes.map((theme) => (
-                    <option key={theme} value={theme}>{theme}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="form-control">
-                <label className="label p-2">Level</label>
-                <select name="level" className="select select-bordered" value={form.level} onChange={handleChange}>
-                  <option value="Sweet">Sweet 🍒</option>
-                  <option value="Sexy">Sexy 🍑</option>
-                  <option value="Spicy">Spicy 🥵</option>
-                  <option value="WetnWild">Wet & Wild 💦</option>
-                </select>
-              </div>
-              <div className="form-control">
-                <label className="label p-2">Type</label>
-                <select name="type" className="select select-bordered" value={form.type} onChange={handleChange}>
-                  <option value="">Select Type</option>
-                  <option value="truth">Truth</option>
-                  <option value="dare">Dare</option>
-                  </select>
-              </div>
-              <div className="form-control flex-row items-center gap-2 mt-6 ">
-                <label className="label pr-3">Requires Partner</label>
-                <input type="checkbox" className="checkbox" name="requirespartner" checked={form.requirespartner} onChange={handleChange} />
-              </div>
-              {form.type=="dare" && (              <div className="form-control flex-row items-center gap-2 mt-6">
-                <label className="label">Timer</label>
-                <input name="timer" className="input input-bordered" value={form.timer} onChange={handleChange} />
-              </div>)}
-            </div>
-
-            <button className="btn btn-primary w-full mt-2" disabled={loading}>
-              {form.id ? "Update Question" : "Add Question"}
-            </button>
-          </form>
-
-
-        </div>
-                  {/* QUESTION LIST */}
-          <div className=" grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 ">
-            {questions.length === 0 && <p>No questions found.</p>}
-            {questions.map((q) => (
-              <div key={q.id} className={`card bg-base-100 shadow p-4`+ (q.type === "dare" ? " border border-warning" : "")}>
-                <h3 className="font-semibold text-lg">{q.question || "No Question Text"}</h3>
-                <p><strong>Theme:</strong> {q.theme} | <strong>Level:</strong> {q.level} | <strong>Type:</strong> {q.type}</p>
-                <p><strong>Partner Required:</strong> {q.requirespartner ? "Yes" : "No"}</p>
-                {q.type=="dare" && q.timer && <p><strong>Countdown Timer:</strong> {q.timer} seconds</p>}
-                <div className="mt-2 flex gap-2">
-                  <button className="btn btn-sm btn-warning" onClick={() => handleEdit(q)}>Edit</button>
-                  <button className="btn btn-sm btn-error" onClick={() => handleDelete(q.id)}>Delete</button>
-                </div>
-              </div>
-            ))}
-          </div>
-      </main>
-    </div>
+    <>
+      <Title>Overzicht</Title>
+      <Block title="Te doen">{todo.length ? <ul className={list}>{todo.map((t) => <Row key={t.title} {...t} />)}</ul> : <p className={`${list} p-4`}>Je bent helemaal bij.</p>}</Block>
+      <Block title="Snel toevoegen"><div className="grid grid-cols-2 md:grid-cols-4 gap-2">{ADD.map(([h, l]) => <Link key={h} href={h} className="btn bg-base-100 h-auto min-h-12 py-2">{l}</Link>)}</div></Block>
+      <Block title="Volgende feesten" link="/dashboard/events"><ul className={list}>{d.next.map((e) => <Row key={e.id} href={`/dashboard/events?open=${e.id}`} title={e.title} sub={`${when(e.starts_at, zoneOf(e))} · ${[e.venue, e.city || countryName(e.country)].filter(Boolean).join(", ")}`} />)}{!d.next.length && <li className="p-4">Er staan geen feesten gepland.</li>}</ul></Block>
+      {d.mail.length > 0 && <Block title="Nieuwe berichten" link="/dashboard/contact"><ul className={list}>{d.mail.map((m) => <Row key={m.id} href="/dashboard/contact" title={m.name || "Onbekend"} sub={m.message} />)}</ul></Block>}
+      <p className="opacity-70">Nu in de app: {d.parties} komende feesten, {d.places} clubs en plekken, {d.cards} spelkaarten.</p>
+    </>
   );
 }

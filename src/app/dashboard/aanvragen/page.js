@@ -1,24 +1,20 @@
 "use client";
 import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import supabase from "../../utils/supabase";
-import Sidebar, { MobileNav } from "../../components/Sidebar";
-import { useAdminGuard } from "../../components/CrudPage";
-import zones from "../../utils/eventZones.json";
+import { Title, recount } from "../../components/Shell";
+import Place, { F, input } from "../../components/Place";
+import { SPICE } from "../../utils/labels";
 
 const TABS = [["pending", "Te beoordelen"], ["feeds", "Agendalinks"], ["organisers", "Organisatoren"], ["approved", "Goedgekeurd"], ["rejected", "Afgewezen"]];
 const KIND = { party: "Feest", club: "Club", spa: "Spa & wellness", cruise: "Cruise", other: "Anders" };
 const UNIT = { w: ["week", "weken"], m: ["maand", "maanden"], y: ["jaar", "jaar"] };
 const repeatText = (r) => r === "once" ? "Eenmalig" : r === "dates" ? "Losse datums" : r.slice(0, -1) === "1" ? `Elke ${UNIT[r.slice(-1)][0]}`.replace("Elke jaar", "Elk jaar") : `Elke ${r.slice(0, -1)} ${UNIT[r.slice(-1)][1]}`;
 const REPEATS = ["once", "1w", "2w", "1m", "2m", "3m", "6m", "1y"];
-const SPICE = [["", "Sfeer onbekend"], ["1", "Flirty (geen playroom)"], ["2", "Playful (playroom mag)"], ["3", "Wild (playrooms centraal)"]];
 const ERROR = {
   admin: "Je bent niet ingelogd als beheerder. Log opnieuw in.", city: "Vul de stad en het land in.", date: "Vul een datum vanaf vandaag in.", ends: "De laatste dag moet na de eerste dag liggen.",
   other: "Vul in wat het is.", title: "Vul een naam in.", url: "De link klopt niet.", done: "Deze is al behandeld.", server: "Er ging iets mis. Er is niets geplaatst. Probeer het opnieuw.",
 };
-const zoneOf = (h) => h.country !== "US" ? zones.countries[h.country] || "Europe/Amsterdam" : Object.entries(zones.US).find(([, l]) => l.includes(h.region))?.[0] || "America/New_York";
-/* Zelfde namen als in de agenda, zodat het feest op de juiste regiopagina komt */
-const REGION = { "North Holland": "Noord-Holland", "South Holland": "Zuid-Holland", "North Brabant": "Noord-Brabant", Frisia: "Friesland", Guelders: "Gelderland", Zealand: "Zeeland", Antwerp: "Antwerpen", "East Flanders": "Oost-Vlaanderen", "West Flanders": "West-Vlaanderen", "Flemish Brabant": "Vlaams-Brabant" };
-const CITY = { Antwerp: "Antwerpen", "The Hague": "Den Haag", Brussels: "Brussel", Ghent: "Gent", Bruges: "Brugge" };
 const day = (d) => (d ? new Date(`${d.slice(0, 10)}T12:00`).toLocaleDateString("nl-NL", { weekday: "short", day: "numeric", month: "short", year: "numeric" }) : "geen datum");
 
 async function call(action, body) {
@@ -31,39 +27,14 @@ async function call(action, body) {
   return d;
 }
 
-const F = ({ label, children, wide }) => <label className={`block min-w-0 ${wide ? "md:col-span-2" : ""}`}><span className="text-sm font-medium block mb-1">{label}</span>{children}</label>;
-const input = "input input-bordered w-full";
 
-/* Stad opzoeken: vult land, provincie, coördinaten en tijdzone, zodat het feest op de juiste plek in de agenda komt */
-function Place({ v, set }) {
-  const [hits, setHits] = useState(null);
-  const find = async () => {
-    setHits([]);
-    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&accept-language=en&q=${encodeURIComponent([v.city, v.country].filter(Boolean).join(", "))}`).then((x) => x.json()).catch(() => []);
-    const list = r.map((d) => { const a = d.address || {}, country = (a.country_code || "").toUpperCase(), low = ["NL", "BE"].includes(country), c = a.city || a.town || a.village || a.municipality || d.name; let r1 = (country === "BE" ? a.county || a.province : a.province) || a.state || ""; if (low) r1 = REGION[r1] || r1; if (country === "BE" && r1 === "Limburg") r1 = "Limburg (BE)"; return { city: (low && CITY[c]) || c, country, region: r1, lat: Math.round(d.lat * 100) / 100, lng: Math.round(d.lon * 100) / 100, label: d.display_name }; });
-    setHits(list.length ? list : false);
-  };
-  return (
-    <>
-      <F label="Stad *">
-        <div className="flex gap-2"><input className={input} value={v.city || ""} onChange={(e) => set({ city: e.target.value, lat: null, lng: null })} /><button type="button" className="btn" disabled={!v.city} onClick={find}>Zoek</button></div>
-        {hits === false && <span className="text-sm text-error">Niet gevonden</span>}
-        {hits?.map?.((h) => <button key={h.label} type="button" className="btn btn-sm btn-ghost justify-start text-left w-full h-auto py-1" onClick={() => { const { label, ...rest } = h; set({ ...rest, tz: zoneOf(h) }); setHits(null); }}>{h.label}</button>)}
-        {v.city && v.lat == null && <span className="text-xs text-warning block mt-1">Klik op Zoek en kies de stad: dan werkt de afstand in de agenda.</span>}
-      </F>
-      <div className="grid grid-cols-[80px_1fr] gap-2">
-        <F label="Land *"><input className={input} maxLength={2} value={v.country || ""} onChange={(e) => set({ country: e.target.value.toUpperCase() })} /></F>
-        <F label="Provincie"><input className={input} value={v.region || ""} onChange={(e) => set({ region: e.target.value })} /></F>
-      </div>
-    </>
-  );
-}
 const Contact = ({ r }) => {
   const list = [r.contact_name, r.contact_email && <a key="m" className="link" href={`mailto:${r.contact_email}`}>{r.contact_email}</a>, r.contact_phone && <a key="t" className="link" href={`tel:${r.contact_phone}`}>{r.contact_phone}</a>].filter(Boolean);
   return <p className="text-sm break-words"><b>Contact:</b> {list.length ? list.map((x, i) => <span key={i}>{i > 0 && " · "}{x}</span>) : <span className="opacity-60">niet ingevuld</span>}</p>;
 };
 
-function Request({ row, same, onDone }) {
+function Request({ row, same, onDone, start }) {
+  const [open, setOpen] = useState(start);
   const [v, setV] = useState({ ...row, date: row.local_start?.slice(0, 10) || "", time: row.local_start?.slice(11, 16).replace("00:00", "") || "", ends_on: row.ends_on || "" });
   const [reject, setReject] = useState(null);
   const [error, setError] = useState("");
@@ -82,6 +53,8 @@ function Request({ row, same, onDone }) {
         <span className="badge">{row.role === "organiser" ? "Organisator" : "Tip van gebruiker"}</span>
         <span className="text-xs opacity-60">{new Date(row.created_at).toLocaleString("nl-NL", { dateStyle: "medium", timeStyle: "short" })}</span>
       </div>
+      {!open && <div className="flex flex-wrap items-center gap-3"><div className="flex-1 min-w-[180px]"><b>{row.title || row.url}</b><p className="text-sm opacity-70">{[row.local_start && day(row.local_start), row.city].filter(Boolean).join(" · ")}</p></div><button className="btn btn-primary" onClick={() => setOpen(true)}>Bekijken</button></div>}
+      {open && <>
       <Contact r={row} />
       {twins.length > 0 && <div className="alert alert-warning text-sm block"><b>Staat dit feest er al?</b> Op dezelfde dag{v.city ? ` in ${v.city}` : ""}: {twins.slice(0, 5).map((t) => t.title).join(", ")}</div>}
       <div className="grid md:grid-cols-2 gap-3">
@@ -112,6 +85,7 @@ function Request({ row, same, onDone }) {
           <button className="btn btn-primary" disabled={busy} onClick={() => run("admin_approve", { id: row.id, patch: v }, (d) => (row.change_of ? "Wijziging staat online." : !v.date || !dated ? "Staat bij Clubs & plekken." : `Staat in de agenda${d.added > 1 ? ` met ${d.added} datums` : ""}.`) + (d.mailed ? " Mail verstuurd." : ""))}>{busy ? "Bezig…" : row.change_of ? "Wijziging goedkeuren" : "Goedkeuren en plaatsen"}</button>
         </div>
       )}
+      </>}
     </div>
   );
 }
@@ -146,8 +120,8 @@ function Feed({ row, onDone }) {
 }
 
 export default function Requests() {
-  useAdminGuard();
-  const [tab, setTab] = useState("pending");
+  const wanted = useSearchParams().get("tab");
+  const [tab, setTab] = useState(TABS.some(([k]) => k === wanted) ? wanted : "pending");
   const [rows, setRows] = useState(null);
   const [same, setSame] = useState([]);
   const [count, setCount] = useState({});
@@ -173,16 +147,12 @@ export default function Requests() {
     setRows(data || []);
   };
   useEffect(() => { setRows(null); load(tab); /* eslint-disable-next-line */ }, [tab]);
-  const done = (text) => { setNote(text); load(); };
+  const done = (text) => { setNote(text); load(); recount(); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const trust = async (o) => { const { error: e } = await supabase.from("organisers").update({ trusted: !o.trusted }).eq("id", o.id); if (e) setError("Opslaan is niet gelukt."); load(); };
 
   return (
-    <div className="min-h-screen flex bg-base-200">
-      <Sidebar />
-      <main className="flex-1 min-w-0 p-4 md:p-8">
-        <MobileNav />
-        <h1 className="font-serif text-4xl font-medium mb-2">Aangeleverd 📬</h1>
-        <p className="opacity-70 mb-4 max-w-2xl">Feesten, clubs en cruises van organisatoren en gebruikers. Er komt niets online zonder jouw goedkeuring.</p>
+    <>
+        <Title intro="Feesten, clubs en cruises van organisatoren en gebruikers. Alleen vertrouwde organisatoren plaatsen direct; de rest komt online na jouw goedkeuring.">Aangeleverde feesten</Title>
         <div role="tablist" className="tabs tabs-box mb-4 w-fit max-w-full">
           {TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`tab ${tab === k ? "tab-active" : ""}`} onClick={() => { setNote(""); setTab(k); }}>{l}{count[k] > 0 && <span className="badge badge-primary badge-sm ml-2">{count[k]}</span>}</button>)}
         </div>
@@ -191,7 +161,7 @@ export default function Requests() {
         {tab === "organisers" && <p className="opacity-70 mb-4 max-w-2xl">Vertrouw je een organisator? Dan komen nieuwe feesten en wijzigingen vanuit hun account direct online.</p>}
         {!rows ? <p className="opacity-60 py-8">Laden…</p> : (
           <div className="grid gap-4 max-w-4xl">
-            {rows.map((r) => tab === "pending" ? <Request key={r.id} row={r} same={same} onDone={done} />
+            {rows.map((r) => tab === "pending" ? <Request key={r.id} start={rows.length === 1} row={r} same={same} onDone={done} />
               : tab === "feeds" ? <Feed key={r.id + r.status + r.last_run} row={r} onDone={done} />
               : tab === "organisers" ? (
                 <div key={r.id} className="card bg-base-100 border border-base-300 p-4 flex-row flex-wrap items-center gap-3">
@@ -204,10 +174,9 @@ export default function Requests() {
                   <Contact r={r} />{r.reply && <p className="text-sm"><b>Uitleg:</b> {r.reply}</p>}
                 </div>
               ))}
-            {!rows.length && <p className="opacity-60 py-8 text-center">Niets te zien.</p>}
+            {!rows.length && <p className="opacity-60 py-8 text-center">{tab === "pending" ? "Je bent helemaal bij." : "Hier staat nog niets."}</p>}
           </div>
         )}
-      </main>
-    </div>
+    </>
   );
 }

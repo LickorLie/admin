@@ -1,82 +1,44 @@
 "use client";
-import Sidebar, { MobileNav } from "../../components/Sidebar";
-
 import { useEffect, useState } from "react";
-import supabase from "../../utils/supabase"; // Adjust the import path as necessary
-export default function ContactViewer() {
-  const [contacts, setContacts] = useState([]);
+import supabase from "../../utils/supabase";
+import { Title } from "../../components/Shell";
+import { when } from "../../utils/labels";
+
+export default function Contact() {
+  const [rows, setRows] = useState(null);
   const [search, setSearch] = useState("");
- // if no user, redirect to login
-  useEffect(() => {
-    async function checkSession() {
-    const {
-      data: { user },
-      error,
-    } = await supabase.auth.getUser();
-    console.log("Session:", user);
-    if (!user || error) {
-      console.error("No user session found:", error);
-      window.location.href = `${window.location.origin}/`; // Redirect to login if no session
-    }}
-    checkSession();
-  }, []); 
-  useEffect(() => {
-    fetchContacts();
-  }, []);
-
-  const fetchContacts = async () => {
-    const { data, error } = await supabase
-      .from("contact")
-      .select("*")
-      .order("created_at", { ascending: false });
-
-    if (!error) setContacts(data);
+  const [error, setError] = useState("");
+  const load = async () => {
+    const { data, error: e } = await supabase.from("contact").select("*").order("created_at", { ascending: false }).limit(1000);
+    if (e) setError("Laden is niet gelukt. Ververs de pagina."); else setRows(data);
   };
-
-  const filtered = contacts.filter((c) =>
-    c.name?.toLowerCase().includes(search.toLowerCase())
-  );
-
+  useEffect(() => { load(); }, []);
+  const remove = async (c) => {
+    if (!window.confirm(`Bericht van ${c.name || "onbekend"} verwijderen? Dit kan niet ongedaan worden gemaakt.`)) return;
+    const { data, error: e } = await supabase.from("contact").delete().eq("id", c.id).select("id");
+    if (e || !data?.length) setError("Verwijderen is niet gelukt."); else { setError(""); load(); }
+  };
+  const found = (rows || []).filter((c) => [c.name, c.email, c.type, c.message].join(" ").toLowerCase().includes(search.toLowerCase()));
   return (
-        <div className="min-h-screen flex bg-base-200">
-
-          {/* Sidebar */}
-      <Sidebar />
-
-
-    <div className="min-h-screen bg-base-200 p-6">
-      <div className="max-w-4xl mx-auto">
-        <div className="flex justify-between items-center mb-6">
-          <h1 className="text-3xl font-bold">📬 Contact Submissions</h1>
-          <input
-            type="text"
-            placeholder="Search by name..."
-            className="input input-bordered"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-
-        {filtered.length === 0 ? (
-          <div className="text-center text-gray-500">No contact submissions found.</div>
-        ) : (
-          <div className="grid gap-4">
-            {filtered.map((c) => (
-              <div key={c.id} className="card bg-base-100 shadow p-4">
-                <h3 className="font-semibold text-lg">{c.name}</h3>
-                <p className="text-sm text-gray-400">{c.email}</p>
-                <p className="badge badge-outline my-2">{c.type}</p>
-                <p className="whitespace-pre-wrap">{c.message}</p>
-                              <a href={`mailto:${c.email}?subject=Re: ${c.name}&body=Hi ${c.name},\n\n`} className="btn btn-primary mt-2 w-24">
-                📤 Reply
-                </a>
+    <>
+      <Title intro="Berichten uit het contactformulier. Beantwoorden opent je mailprogramma; kies daar je zakelijke adres als afzender.">Berichten</Title>
+      <input type="search" aria-label="Zoeken" placeholder="Zoeken" className="input input-bordered w-full md:w-64 mb-4" value={search} onChange={(e) => setSearch(e.target.value)} />
+      {error && <div role="alert" className="alert alert-error mb-4">{error}</div>}
+      {!rows ? !error && <p className="opacity-70 py-8">Laden…</p> : !found.length ? <p className="opacity-70 py-10 text-center">{search ? "Niets gevonden." : "Er zijn geen berichten."}</p> : (
+        <ul className="grid gap-3">
+          {found.map((c) => (
+            <li key={c.id} className="card bg-base-100 border border-base-300 p-4 gap-2">
+              <div className="flex flex-wrap justify-between gap-x-4"><b>{c.name || "Onbekend"}</b><span className="text-sm opacity-70">{when(c.created_at)}</span></div>
+              <div className="text-sm opacity-70 break-words">{[c.email, c.type].filter(Boolean).join(" · ")}</div>
+              <p className="whitespace-pre-wrap break-words">{c.message}</p>
+              <div className="flex gap-2 mt-1">
+                {c.email && <a className="btn btn-primary" href={`mailto:${encodeURIComponent(c.email)}?subject=${encodeURIComponent("Re: Lick or Lie")}&body=${encodeURIComponent(`Hi ${c.name || ""},\n\n`)}`}>Beantwoorden</a>}
+                <button className="btn btn-ghost text-error" onClick={() => remove(c)}>Verwijderen</button>
               </div>
-
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-    </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
