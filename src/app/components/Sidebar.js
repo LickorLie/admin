@@ -5,6 +5,7 @@ import supabase from "../utils/supabase";
 const LINKS = [
   ["/dashboard", "Kaarten"],
   ["/dashboard/submissions", "Ingestuurde kaarten"],
+  ["/dashboard/aanvragen", "Aangeleverd"],
   ["/dashboard/events", "Agenda"],
   ["/dashboard/places", "Clubs & plekken"],
   ["/dashboard/posts", "Blog"],

@@ -16,7 +16,7 @@ export default function Events() {
         { name: "city", label: "Stad" },
         { name: "country", label: "Land", type: "select", options: COUNTRY_OPTIONS },
         { name: "region", label: "Regio / provincie", help: "Bijv. Noord-Holland of Antwerpen. Leeg = heel het land." },
-        { name: "category", label: "Soort", type: "select", options: [["", "-"], ["Party", "Party"], ["Club", "Club"], ["Sauna", "Sauna"], ["Festival", "Festival"], ["Workshop", "Workshop"]] },
+        { name: "category", label: "Soort", type: "select", options: [["", "-"], ["Party", "Party"], ["Club", "Club"], ["Sauna", "Sauna"], ["Festival", "Festival"], ["Cruise", "Cruise"], ["Workshop", "Workshop"]] },
         { name: "url", label: "Link (tickets/info)", type: "url" },
         { name: "description", label: "Omschrijving", type: "textarea", wide: true, rows: 3 },
         { name: "featured", label: "Uitgelicht (betaalde vermelding)", type: "checkbox" },
