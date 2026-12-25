@@ -3,16 +3,22 @@ import { useEffect, useState } from "react";
 import supabase from "../../utils/supabase";
 import Sidebar, { MobileNav } from "../../components/Sidebar";
 import { useAdminGuard } from "../../components/CrudPage";
+import zones from "../../utils/eventZones.json";
 
 const TABS = [["pending", "Te beoordelen"], ["feeds", "Agendalinks"], ["organisers", "Organisatoren"], ["approved", "Goedgekeurd"], ["rejected", "Afgewezen"]];
-const KIND = { party: "Feest", club: "Club", cruise: "Cruise" };
-const REPEAT = { once: "Eenmalig", weekly: "Elke week", monthly: "Elke maand" };
+const KIND = { party: "Feest", club: "Club", spa: "Spa & wellness", cruise: "Cruise", other: "Anders" };
+const UNIT = { w: ["week", "weken"], m: ["maand", "maanden"], y: ["jaar", "jaar"] };
+const repeatText = (r) => r === "once" ? "Eenmalig" : r === "dates" ? "Losse datums" : r.slice(0, -1) === "1" ? `Elke ${UNIT[r.slice(-1)][0]}`.replace("Elke jaar", "Elk jaar") : `Elke ${r.slice(0, -1)} ${UNIT[r.slice(-1)][1]}`;
+const REPEATS = ["once", "1w", "2w", "1m", "2m", "3m", "6m", "1y"];
 const SPICE = [["", "Sfeer onbekend"], ["1", "Flirty (geen playroom)"], ["2", "Playful (playroom mag)"], ["3", "Wild (playrooms centraal)"]];
 const ERROR = {
   admin: "Je bent niet ingelogd als beheerder. Log opnieuw in.", city: "Vul de stad en het land in.", date: "Vul een datum vanaf vandaag in.", ends: "De laatste dag moet na de eerste dag liggen.",
-  title: "Vul een naam in.", url: "De link klopt niet.", done: "Deze is al behandeld.", server: "Er ging iets mis. Er is niets geplaatst. Probeer het opnieuw.",
+  other: "Vul in wat het is.", title: "Vul een naam in.", url: "De link klopt niet.", done: "Deze is al behandeld.", server: "Er ging iets mis. Er is niets geplaatst. Probeer het opnieuw.",
 };
-const ZONES = { NL: "Europe/Amsterdam", BE: "Europe/Brussels", DE: "Europe/Berlin", GB: "Europe/London", FR: "Europe/Paris", ES: "Europe/Madrid", IT: "Europe/Rome", PT: "Europe/Lisbon", AT: "Europe/Vienna", CH: "Europe/Zurich", GR: "Europe/Athens", HR: "Europe/Zagreb", IE: "Europe/Dublin", DK: "Europe/Copenhagen", SE: "Europe/Stockholm", PL: "Europe/Warsaw", CZ: "Europe/Prague" };
+const zoneOf = (h) => h.country !== "US" ? zones.countries[h.country] || "Europe/Amsterdam" : Object.entries(zones.US).find(([, l]) => l.includes(h.region))?.[0] || "America/New_York";
+/* Zelfde namen als in de agenda, zodat het feest op de juiste regiopagina komt */
+const REGION = { "North Holland": "Noord-Holland", "South Holland": "Zuid-Holland", "North Brabant": "Noord-Brabant", Frisia: "Friesland", Guelders: "Gelderland", Zealand: "Zeeland", Antwerp: "Antwerpen", "East Flanders": "Oost-Vlaanderen", "West Flanders": "West-Vlaanderen", "Flemish Brabant": "Vlaams-Brabant" };
+const CITY = { Antwerp: "Antwerpen", "The Hague": "Den Haag", Brussels: "Brussel", Ghent: "Gent", Bruges: "Brugge" };
 const day = (d) => (d ? new Date(`${d.slice(0, 10)}T12:00`).toLocaleDateString("nl-NL", { weekday: "short", day: "numeric", month: "short", year: "numeric" }) : "geen datum");
 
 async function call(action, body) {
@@ -33,8 +39,8 @@ function Place({ v, set }) {
   const [hits, setHits] = useState(null);
   const find = async () => {
     setHits([]);
-    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&accept-language=nl&q=${encodeURIComponent([v.city, v.country].filter(Boolean).join(", "))}`).then((x) => x.json()).catch(() => []);
-    const list = r.map((d) => { const a = d.address || {}; return { city: a.city || a.town || a.village || a.municipality || d.name, country: (a.country_code || "").toUpperCase(), region: a.province || a.county || a.state || "", lat: Math.round(d.lat * 100) / 100, lng: Math.round(d.lon * 100) / 100, label: d.display_name }; });
+    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&accept-language=en&q=${encodeURIComponent([v.city, v.country].filter(Boolean).join(", "))}`).then((x) => x.json()).catch(() => []);
+    const list = r.map((d) => { const a = d.address || {}, country = (a.country_code || "").toUpperCase(), low = ["NL", "BE"].includes(country), c = a.city || a.town || a.village || a.municipality || d.name; let r1 = (country === "BE" ? a.county || a.province : a.province) || a.state || ""; if (low) r1 = REGION[r1] || r1; if (country === "BE" && r1 === "Limburg") r1 = "Limburg (BE)"; return { city: (low && CITY[c]) || c, country, region: r1, lat: Math.round(d.lat * 100) / 100, lng: Math.round(d.lon * 100) / 100, label: d.display_name }; });
     setHits(list.length ? list : false);
   };
   return (
@@ -42,7 +48,7 @@ function Place({ v, set }) {
       <F label="Stad *">
         <div className="flex gap-2"><input className={input} value={v.city || ""} onChange={(e) => set({ city: e.target.value, lat: null, lng: null })} /><button type="button" className="btn" disabled={!v.city} onClick={find}>Zoek</button></div>
         {hits === false && <span className="text-sm text-error">Niet gevonden</span>}
-        {hits?.map?.((h) => <button key={h.label} type="button" className="btn btn-sm btn-ghost justify-start text-left w-full h-auto py-1" onClick={() => { const { label, ...rest } = h; set({ ...rest, ...(h.country !== v.country || !v.tz ? { tz: ZONES[h.country] || v.tz } : {}) }); setHits(null); }}>{h.label}</button>)}
+        {hits?.map?.((h) => <button key={h.label} type="button" className="btn btn-sm btn-ghost justify-start text-left w-full h-auto py-1" onClick={() => { const { label, ...rest } = h; set({ ...rest, tz: zoneOf(h) }); setHits(null); }}>{h.label}</button>)}
         {v.city && v.lat == null && <span className="text-xs text-warning block mt-1">Klik op Zoek en kies de stad: dan werkt de afstand in de agenda.</span>}
       </F>
       <div className="grid grid-cols-[80px_1fr] gap-2">
@@ -63,7 +69,7 @@ function Request({ row, same, onDone }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const set = (p) => setV((o) => ({ ...o, ...p }));
-  const dated = v.kind !== "club";
+  const dated = v.kind !== "club" && v.kind !== "spa";
   const run = async (action, body, text) => {
     setBusy(true); setError("");
     try { const d = await call(action, body); onDone(text(d)); } catch (e) { setError(e.message); setBusy(false); }
@@ -72,21 +78,24 @@ function Request({ row, same, onDone }) {
   return (
     <div className="card bg-base-100 border border-base-300 p-4 gap-3">
       <div className="flex flex-wrap gap-2 items-center">
-        <span className="badge badge-primary">{row.change_of ? "Wijziging" : KIND[v.kind]}</span>
+        <span className="badge badge-primary">{row.change_of ? "Wijziging" : v.kind === "other" ? v.kind_other || "Anders" : KIND[v.kind]}</span>
         <span className="badge">{row.role === "organiser" ? "Organisator" : "Tip van gebruiker"}</span>
         <span className="text-xs opacity-60">{new Date(row.created_at).toLocaleString("nl-NL", { dateStyle: "medium", timeStyle: "short" })}</span>
       </div>
       <Contact r={row} />
       {twins.length > 0 && <div className="alert alert-warning text-sm block"><b>Staat dit feest er al?</b> Op dezelfde dag{v.city ? ` in ${v.city}` : ""}: {twins.slice(0, 5).map((t) => t.title).join(", ")}</div>}
       <div className="grid md:grid-cols-2 gap-3">
+        {!row.change_of && <F label="Soort"><select className="select select-bordered w-full" value={v.kind} onChange={(e) => set({ kind: e.target.value })}>{Object.entries(KIND).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></F>}
+        {v.kind === "other" && <F label="Wat is het? *"><input className={input} maxLength={40} value={v.kind_other || ""} onChange={(e) => set({ kind_other: e.target.value })} /></F>}
         <F label="Naam *"><input className={input} value={v.title || ""} onChange={(e) => set({ title: e.target.value })} /></F>
         <F label={<>Link {/^https?:/.test(v.url || "") && <a className="link font-normal" href={v.url} target="_blank" rel="noopener noreferrer nofollow">bekijken</a>}</>}><input className={input} value={v.url || ""} onChange={(e) => set({ url: e.target.value })} /></F>
         {dated && <div className="grid grid-cols-2 gap-2">
-          <F label={v.kind === "cruise" ? "Eerste dag *" : "Datum *"}><input type="date" className={input} value={v.date} onChange={(e) => set({ date: e.target.value })} /></F>
+          <F label={v.kind === "cruise" ? "Eerste dag *" : v.kind === "other" ? "Datum (leeg = plek)" : "Datum *"}><input type="date" className={input} value={v.date} onChange={(e) => set({ date: e.target.value })} /></F>
           {v.kind === "cruise" ? <F label="Laatste dag *"><input type="date" className={input} value={v.ends_on} onChange={(e) => set({ ends_on: e.target.value })} /></F> : <F label="Begint om"><input type="time" className={input} value={v.time} onChange={(e) => set({ time: e.target.value })} /></F>}
         </div>}
-        {v.kind === "party" && !row.change_of && <F label="Hoe vaak? (6 maanden vooruit)"><select className="select select-bordered w-full" value={v.repeats} onChange={(e) => set({ repeats: e.target.value })}>{Object.entries(REPEAT).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></F>}
+        {dated && v.kind !== "cruise" && !row.change_of && <F label="Hoe vaak?"><select className="select select-bordered w-full" value={v.repeats} onChange={(e) => set({ repeats: e.target.value })}>{[...new Set([...REPEATS, row.repeats])].map((k) => <option key={k} value={k}>{repeatText(k)}</option>)}</select></F>}
         <Place v={v} set={set} />
+        {v.repeats === "dates" && v.dates?.length > 0 && <div className="md:col-span-2"><span className="text-sm font-medium block mb-1">Ook op deze datums</span><ul>{v.dates.map((d, i) => <li key={i} className="flex items-center gap-2 border-b border-base-300 py-1 text-sm"><span className="flex-1">{day(d.local)}{!d.local.endsWith("00:00") && `, ${d.local.slice(11, 16)}`} · {[d.venue, d.city, d.country].filter(Boolean).join(", ")}</span><button type="button" className="btn btn-xs" onClick={() => set({ dates: v.dates.filter((_, n) => n !== i) })}>Weghalen</button></li>)}</ul></div>}
         {dated && <F label={v.kind === "cruise" ? "Schip" : "Locatie"}><input className={input} value={v.venue || ""} onChange={(e) => set({ venue: e.target.value })} /></F>}
         {dated && <F label="Sfeer"><select className="select select-bordered w-full" value={v.spice_level || ""} onChange={(e) => set({ spice_level: +e.target.value || null })}>{SPICE.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></F>}
         <F label="Omschrijving (zichtbaar voor iedereen)" wide><textarea rows={2} className="textarea textarea-bordered w-full" value={v.description || ""} onChange={(e) => set({ description: e.target.value })} /></F>
@@ -100,7 +109,7 @@ function Request({ row, same, onDone }) {
       ) : (
         <div className="flex gap-2 justify-end">
           <button className="btn btn-ghost text-error" disabled={busy} onClick={() => setReject("")}>Afwijzen…</button>
-          <button className="btn btn-primary" disabled={busy} onClick={() => run("admin_approve", { id: row.id, patch: v }, (d) => (row.change_of ? "Wijziging staat online." : v.kind === "club" ? "Club staat in de lijst." : `Staat in de agenda${d.added > 1 ? ` met ${d.added} datums` : ""}.`) + (d.mailed ? " Mail verstuurd." : ""))}>{busy ? "Bezig…" : row.change_of ? "Wijziging goedkeuren" : "Goedkeuren en plaatsen"}</button>
+          <button className="btn btn-primary" disabled={busy} onClick={() => run("admin_approve", { id: row.id, patch: v }, (d) => (row.change_of ? "Wijziging staat online." : !v.date || !dated ? "Staat bij Clubs & plekken." : `Staat in de agenda${d.added > 1 ? ` met ${d.added} datums` : ""}.`) + (d.mailed ? " Mail verstuurd." : ""))}>{busy ? "Bezig…" : row.change_of ? "Wijziging goedkeuren" : "Goedkeuren en plaatsen"}</button>
         </div>
       )}
     </div>
@@ -122,14 +131,15 @@ function Feed({ row, onDone }) {
       <div className="grid md:grid-cols-2 gap-3">
         <F label="Naam van de club"><input className={input} value={v.venue || ""} onChange={(e) => set({ venue: e.target.value })} /></F>
         <F label="Sfeer van deze feesten"><select className="select select-bordered w-full" value={v.spice_level || ""} onChange={(e) => set({ spice_level: +e.target.value || null })}>{SPICE.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></F>
-        <Place v={v} set={set} />
+        <label className="flex items-center gap-2 md:col-span-2"><input type="checkbox" className="toggle toggle-primary" checked={!!v.multi} onChange={(e) => set({ multi: e.target.checked })} /> Feesten in verschillende steden (stad komt uit de agenda)</label>
+        {!v.multi && <Place v={v} set={set} />}
       </div>
-      {test && <div className="alert block text-sm"><b>{test.count} feesten gevonden</b><ul>{test.first.map((x, i) => <li key={i}>{day(x.local)}: {x.title}</li>)}</ul></div>}
+      {test && <div className="alert block text-sm"><b>{test.count} feesten gevonden{v.multi && test.noPlace > 0 && `, ${test.noPlace} zonder stad`}</b><ul>{test.first.map((x, i) => <li key={i}>{day(x.local)}: {x.title}{v.multi && ` (${x.place || "geen stad"})`}</li>)}</ul></div>}
       {error && <div role="alert" className="alert alert-error">{error}</div>}
       <div className="flex flex-wrap gap-2 justify-end">
         <button className="btn btn-ghost text-error" disabled={busy} onClick={() => window.confirm(row.status === "pending" ? "Deze link afwijzen?" : "Deze link stoppen? Feesten die online staan blijven staan.") && run(async () => { await call("admin_reject", { id: row.id, feed: true }); onDone(row.status === "pending" ? "Link afgewezen." : "Link gestopt."); })}>{row.status === "pending" ? "Afwijzen" : "Stoppen"}</button>
         <button className="btn" disabled={busy} onClick={() => run(async () => { setTest(null); try { setTest(await call("check_feed", { url: row.url, tz: v.tz })); } catch { throw new Error("Geen feesten te lezen op deze pagina."); } })}>Test de link</button>
-        <button className="btn btn-primary" disabled={busy} onClick={() => run(async () => { const d = await call("admin_feed", { id: row.id, patch: v }); onDone(d.problem || `Opgehaald: ${d.new} nieuw, ${d.changed} gewijzigd, ${d.gone} weg${d.double ? `, ${d.double} stond(en) er al` : ""}.`); })}>{busy ? "Bezig…" : row.status === "pending" ? "Goedkeuren en ophalen" : "Opslaan en nu ophalen"}</button>
+        <button className="btn btn-primary" disabled={busy} onClick={() => run(async () => { const d = await call("admin_feed", { id: row.id, patch: v }); onDone(d.problem || `Opgehaald: ${d.new} nieuw, ${d.changed} gewijzigd, ${d.gone} weg${d.double ? `, ${d.double} stond(en) er al` : ""}${d.lost ? `, ${d.lost} zonder stad overgeslagen` : ""}.`); })}>{busy ? "Bezig…" : row.status === "pending" ? "Goedkeuren en ophalen" : "Opslaan en nu ophalen"}</button>
       </div>
     </div>
   );
