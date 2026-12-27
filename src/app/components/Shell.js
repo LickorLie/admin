@@ -6,9 +6,9 @@ import supabase from "../utils/supabase";
 
 const GROUPS = [
   [null, [["/dashboard", "Overzicht"]]],
-  ["Te beoordelen", [["/dashboard/aanvragen", "Aangeleverde feesten", "aanvragen"], ["/dashboard/submissions", "Kaarten van spelers", "cards"]]],
+  ["Te beoordelen", [["/dashboard/aanvragen", "Aangeleverde feesten", "aanvragen"], ["/dashboard/submissions", "Kaarten van spelers", "cards"], ["/dashboard/rapporten", "Gemelde kaarten", "reports"]]],
   ["Agenda", [["/dashboard/events", "Feesten"], ["/dashboard/places", "Clubs & plekken"]]],
-  ["Spel", [["/dashboard/kaarten", "Spelkaarten"], ["/dashboard/polls", "Vraag van de week"]]],
+  ["Spel", [["/dashboard/beoordelen", "Kaarten beoordelen"], ["/dashboard/kaarten", "Spelkaarten"], ["/dashboard/polls", "Vraag van de week"]]],
   ["Inhoud en inkomsten", [["/dashboard/posts", "Blog"], ["/dashboard/sponsors", "Deals & advertenties"], ["/dashboard/partners", "Partners"]]],
   ["Contact", [["/dashboard/contact", "Berichten"]]],
 ];
@@ -18,9 +18,9 @@ const TITLES = Object.fromEntries(GROUPS.flatMap(([, l]) => l.map(([h, t]) => [h
 export const recount = () => window.dispatchEvent(new Event("recount"));
 export async function openCounts() {
   const n = (t) => supabase.from(t).select("id", { count: "exact", head: true }).eq("status", "pending");
-  const [subs, feeds, cards] = await Promise.all([n("submissions"), n("agenda_feeds"), n("card_submissions")]);
-  if (subs.error || feeds.error || cards.error) throw new Error("tellen");
-  return { subs: subs.count || 0, feeds: feeds.count || 0, aanvragen: (subs.count || 0) + (feeds.count || 0), cards: cards.count || 0 };
+  const [subs, feeds, cards, reports] = await Promise.all([n("submissions"), n("agenda_feeds"), n("card_submissions"), n("card_reports")]);
+  if (subs.error || feeds.error || cards.error || reports.error) throw new Error("tellen");
+  return { subs: subs.count || 0, feeds: feeds.count || 0, aanvragen: (subs.count || 0) + (feeds.count || 0), cards: cards.count || 0, reports: reports.count || 0 };
 }
 const logout = async () => { await supabase.auth.signOut(); window.location.href = "/"; };
 
@@ -88,7 +88,7 @@ export default function Shell({ children }) {
     </div>
   );
 
-  const todo = (counts.aanvragen || 0) + (counts.cards || 0);
+  const todo = (counts.aanvragen || 0) + (counts.cards || 0) + (counts.reports || 0);
   return (
     <div className="min-h-screen bg-base-200 md:flex">
       <aside className="w-64 shrink-0 bg-base-100 border-r border-base-300 p-3 py-5 hidden md:flex flex-col gap-5 sticky top-0 h-screen overflow-y-auto"><Logo /><Menu path={path} counts={counts} /></aside>

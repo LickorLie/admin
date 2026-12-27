@@ -1,7 +1,8 @@
 import zones from "./eventZones.json";
 
 export const THEMES = [["friends", "Friends"], ["lovers", "Lovers"], ["🍍", "Spicy 🍍"]];
-export const LEVELS = [["Sweet", "Sweet"], ["Hot", "Hot"], ["Sexy", "Sexy"], ["Spicy", "Spicy"], ["WetnWild", "Wet & Wild"]];
+/* Links de vaste code in de database, daarna de naam in het spel (sinds 28-12-2026: Hot heet Flirty, Spicy heet Naughty) */
+export const LEVELS = [["Sweet", "1 · Sweet", "Sweet"], ["Hot", "2 · Flirty", "Flirty"], ["Sexy", "3 · Sexy", "Sexy"], ["Spicy", "4 · Naughty", "Naughty"], ["WetnWild", "5 · Wet & Wild", "Wet & Wild"]];
 export const TYPES = [["truth", "Truth"], ["dare", "Dare"]];
 export const SPICE = [["", "Onbekend"], ["1", "Flirty (geen playroom)"], ["2", "Playful (playroom mag)"], ["3", "Wild (playrooms centraal)"]];
 export const nameOf = (list, v) => list.find(([k]) => k === String(v ?? ""))?.[1] ?? v;

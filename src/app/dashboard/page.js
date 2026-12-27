@@ -23,7 +23,7 @@ export default function Home() {
       const now = new Date().toISOString(), week = new Date(Date.now() - 7 * 864e5).toISOString();
       const must = async (q) => { const r = await q; if (r.error) throw r.error; return r; };
       const n = (t) => supabase.from(t).select("id", { count: "exact", head: true });
-      const [open, broken, next, places, cards, mail, polls, deals] = await Promise.all([
+      const [open, broken, next, places, cards, mail, polls, deals, reviews] = await Promise.all([
         openCounts(),
         must(supabase.from("agenda_feeds").select("id,url,venue,last_problem").eq("status", "approved").not("last_problem", "is", null)),
         must(supabase.from("events").select("id,title,starts_at,venue,city,country,region", { count: "exact" }).eq("active", true).gte("starts_at", now).order("starts_at").limit(5)),
@@ -31,8 +31,9 @@ export default function Home() {
         must(supabase.from("contact").select("id,name,message,created_at").gte("created_at", week).order("created_at", { ascending: false }).limit(3)),
         must(n("polls").eq("active", true).gt("starts_at", now)),
         must(supabase.from("sponsors").select("id,title,section,is_fullscreen,ends_at")),
+        must(supabase.from("card_reviews").select("question_id", { count: "exact", head: true }).is("verdict", null)),
       ]);
-      setD({ open, broken: broken.data, next: next.data, parties: next.count, places: places.count, cards: cards.count, mail: mail.data, polls: polls.count, deals: deals.data });
+      setD({ open, broken: broken.data, next: next.data, parties: next.count, places: places.count, cards: cards.count, mail: mail.data, polls: polls.count, deals: deals.data, reviews: reviews.count });
     } catch { setError(true); }
   };
   useEffect(() => { load(); }, []);
@@ -44,7 +45,9 @@ export default function Home() {
     d.open.subs > 0 && { href: "/dashboard/aanvragen", title: "Aangeleverde feesten beoordelen", badge: d.open.subs },
     d.open.feeds > 0 && { href: "/dashboard/aanvragen?tab=feeds", title: "Agendalinks beoordelen", badge: d.open.feeds },
     d.open.cards > 0 && { href: "/dashboard/submissions", title: "Kaarten van spelers beoordelen", badge: d.open.cards },
+    d.open.reports > 0 && { href: "/dashboard/rapporten", title: "Gemelde kaarten bekijken", badge: d.open.reports },
     d.broken.length > 0 && { href: "/dashboard/aanvragen?tab=feeds", title: "Agendalink werkt niet goed", sub: d.broken.map((f) => f.venue || f.url).join(", ") },
+    d.reviews > 0 && { href: "/dashboard/beoordelen", title: "Kaarten beoordelen", sub: `Nog ${d.reviews} van de 300. Steeds 20 of 30 is genoeg.` },
     d.polls < 2 && { href: "/dashboard/polls", title: "Nieuwe vraag van de week klaarzetten", sub: d.polls ? "Er staat er nog één klaar." : "Er staat niets meer klaar." },
     full > 1 && { href: "/dashboard/sponsors", title: "Te veel deals op volledig scherm", sub: "Laat er één aan, anders toont de app er geen." },
     lost > 0 && { href: "/dashboard/sponsors", title: "Deal zonder rubriek", sub: "Niet te zien in de app." },
